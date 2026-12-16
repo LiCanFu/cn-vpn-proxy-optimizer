@@ -96,7 +96,7 @@ Never allow two outbound VPNs to run global `TUN` simultaneously without explici
 
 ## 2. Mainland China Geographic Corridors & ISP Matrix
 
-| Corridor | Representative Cities/Provinces | Optimal Low-Latency Pool (`SH_OPTIMAL_ASIA` replacement) | Regional Notes |
+| Corridor | Representative Cities/Provinces | Optimal Low-Latency Pool (`CORRIDOR_OPTIMAL_ASIA`) | Regional Notes |
 | :--- | :--- | :--- | :--- |
 | **`east` (华东走廊)** | 上海、江苏、浙江、安徽 | `JP / HK / TW / SG / KR` | 上海为中日/跨太平洋海缆核心登陆站，**日本（JP）与台湾（TW）延迟常与香港持平甚至更优**，且日/台无 AI 封锁。 |
 | **`south` (华南走廊)** | 广州、深圳、珠三角、福建、广西、海南 | `HK / TW / SG / JP` | 毗邻深港陆缆与厦金/海峡光缆，**香港（10~35ms）与新加坡极快**；日常浏览优先港新，AI 走美/新/台。 |

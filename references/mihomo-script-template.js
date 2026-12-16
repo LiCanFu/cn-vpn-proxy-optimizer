@@ -18,7 +18,7 @@ const USER_OPTIONS = {
   // Optional subset of provider names that contain Asia/corridor nodes (leave empty [] to use all providers).
   // Useful when aggregating a pure-US/EU fixed-IP subscription alongside Asia subscriptions to prevent empty-group errors.
   asiaProviders: [],
-  // Optional dedicated/shared fixed-IP clean provider names (e.g. ["DMIT_US"]).
+  // Optional dedicated/shared fixed-IP clean provider names (e.g. ["FixedUS"]).
   // Automatically isolated from redundant multi-group url-test probes (streaming/global/US-auto) to prevent
   // IP-hopping & TCP-limit alerts while remaining Tier 1 inside its pure-region failover group and manual list.
   fixedPrimaryCleanProviders: [],

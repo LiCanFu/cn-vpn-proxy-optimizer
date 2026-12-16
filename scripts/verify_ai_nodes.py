@@ -361,7 +361,7 @@ def main():
     parser.add_argument("--data-dir", required=True, help="Mihomo config directory containing geoip.dat/geosite.dat")
     parser.add_argument("--profiles", nargs="+", required=True, help="One or more subscription YAML files to audit")
     parser.add_argument("--rounds", type=int, default=3, help="Consecutive stability rounds per node (default: 3)")
-    parser.add_argument("--exclude-node-regex", default="", help="Optional RE2 regex to skip known dedicated/shared fixed-IP nodes (e.g. 'DMIT') to avoid unnecessary probe traffic")
+    parser.add_argument("--exclude-node-regex", default="", help="Optional RE2 regex to skip known dedicated/shared fixed-IP nodes (e.g. 'FixedUS|Dedicated') to avoid unnecessary probe traffic")
     parser.add_argument("--ip-version", choices=["dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"], default="dual", help="Optional Mihomo override.ip-version for sandbox probes (default: dual)")
     args = parser.parse_args()
 

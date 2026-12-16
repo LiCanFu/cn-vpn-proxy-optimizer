@@ -138,6 +138,7 @@ Deliver a clear, concise summary covering:
 3. **Practical Daily Usage Guide**:
    - Connection order freedom (thanks to Proxy Guard `10s` + OS native domain bypass).
    - **`url-test` Pinning Gotcha**: Warn the user that manually clicking a specific node inside an automatic `url-test` group (`⚡ 自动优选` / `🇺🇸 美国自动优选`) sets Mihomo's `fixed` lock and pauses auto-switching until unpinned in the Proxies tab, and explain the difference between UI single-node delay refresh vs. group `interval` re-election + `tolerance: 50ms` hysteresis.
+   - **On-Demand Clean-Node Re-Verification (Manual Skill Trigger)**: Explicitly tell the user that while Mihomo/Shadowrocket perform lightweight real-time OpenAI `200` gating automatically, the **deep 4-Gate Anti-"送中" audit (`verify_ai_nodes.py`: Cloudflare exit + Google GFE YouTube Premium + Google Search anti-HK + CloudCode/Gemini stability) is NOT scheduled automatically in the background**—whenever subscriptions add/rename nodes or Google/AI starts misbehaving, manually invoke this skill (e.g. "帮我重新跑一次纯净节点检测并刷新配置") to refresh the whitelist and re-export the iOS Shadowrocket `.conf` if used.
    - **Optional Mobile Companion Export (iOS Shadowrocket)**: Inform the user that their verified 4-gate AI whitelist, corridor routing, encrypted DoH, and dual-subscription failover can also be exported to an iOS-RAM-safe Shadowrocket `.conf` via [generate_shadowrocket_conf.py](./scripts/generate_shadowrocket_conf.py) (see [shadowrocket-guide.md](./references/shadowrocket-guide.md)) for instant AirDrop import.
 
 ---
