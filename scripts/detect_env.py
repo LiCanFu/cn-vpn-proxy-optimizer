@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -100,34 +101,91 @@ def detect_network_macos():
                 "sample_subnets": meta["sample_Subnets"],
             })
 
-    # macOS OpenVPN Connect + Clash Verge Rev SCDynamicStore storm diagnostics (read-only)
+    # macOS multi-VPN + Clash Verge Rev SCDynamicStore / DNS rewrite storm diagnostics (read-only)
     coex = {
         "scdynamicstore_storm_suspected": False,
+        "scdynamicstore_storm_signals": [],
         "preferences_plist_mtime_age_sec": None,
         "ovpn_maclifecycle_recent_hits": 0,
+        "clash_unset_dns_recent_hits": 0,
+        "wifi_daemon_cpu_pct": {"airportd": 0.0, "WiFiAgent": 0.0},
         "etc_resolver_domains": [],
+        "tunnelblick_configs": [],
         "duplicate_subnet_interfaces": [],
     }
+    now_ts = time.time()
     plist_path = Path("/Library/Preferences/SystemConfiguration/preferences.plist")
     if plist_path.exists():
         try:
-            coex["preferences_plist_mtime_age_sec"] = round(max(0.0, time.time() - plist_path.stat().st_mtime), 1)
+            coex["preferences_plist_mtime_age_sec"] = round(max(0.0, now_ts - plist_path.stat().st_mtime), 1)
         except Exception:
             pass
 
     ovpn_log = Path.home() / "Library/Application Support/OpenVPN Connect/log/ovpn.log"
     if ovpn_log.exists():
         try:
-            with ovpn_log.open("rb") as f:
-                f.seek(0, os.SEEK_END)
-                size = f.tell()
-                f.seek(max(0, size - 8192))
-                tail_lines = f.read().decode("utf-8", errors="ignore").splitlines()[-30:]
-            coex["ovpn_maclifecycle_recent_hits"] = sum(
-                1 for ln in tail_lines if "MacLifeCycle NET_IFACE" in ln
-            )
+            if (now_ts - ovpn_log.stat().st_mtime) <= 180.0:
+                with ovpn_log.open("rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    size = f.tell()
+                    f.seek(max(0, size - 8192))
+                    tail_lines = f.read().decode("utf-8", errors="ignore").splitlines()[-30:]
+                coex["ovpn_maclifecycle_recent_hits"] = sum(
+                    1 for ln in tail_lines if "MacLifeCycle NET_IFACE" in ln
+                )
         except Exception:
             pass
+
+    clash_latest_log = (
+        Path.home()
+        / "Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/logs/latest.log"
+    )
+    if clash_latest_log.exists():
+        try:
+            log_age = now_ts - clash_latest_log.stat().st_mtime
+            if log_age <= 180.0:
+                with clash_latest_log.open("rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    size = f.tell()
+                    f.seek(max(0, size - 16384))
+                    tail_lines = f.read().decode("utf-8", errors="ignore").splitlines()[-80:]
+                now_dt = datetime.now()
+                hits = 0
+                for ln in tail_lines:
+                    if "unset system dns successfully" not in ln:
+                        continue
+                    m_ts = re.match(r"^\[(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})", ln)
+                    if m_ts:
+                        try:
+                            dt = datetime.strptime(m_ts.group(1), "%Y-%m-%d %H:%M:%S")
+                            if abs((now_dt - dt).total_seconds()) <= 120.0:
+                                hits += 1
+                        except Exception:
+                            pass
+                    elif log_age <= 120.0:
+                        hits += 1
+                coex["clash_unset_dns_recent_hits"] = hits
+        except Exception:
+            pass
+
+    ps_out = run_cmd(["ps", "-eo", "pcpu,comm"])
+    for ln in ps_out.splitlines():
+        parts = ln.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        try:
+            cpu_val = float(parts[0])
+        except ValueError:
+            continue
+        comm = parts[1]
+        if comm.endswith("/airportd") or comm == "airportd":
+            coex["wifi_daemon_cpu_pct"]["airportd"] = round(
+                coex["wifi_daemon_cpu_pct"]["airportd"] + cpu_val, 1
+            )
+        elif comm.endswith("/WiFiAgent") or comm == "WiFiAgent":
+            coex["wifi_daemon_cpu_pct"]["WiFiAgent"] = round(
+                coex["wifi_daemon_cpu_pct"]["WiFiAgent"] + cpu_val, 1
+            )
 
     resolver_dir = Path("/etc/resolver")
     if resolver_dir.exists() and resolver_dir.is_dir():
@@ -135,6 +193,43 @@ def detect_network_macos():
             coex["etc_resolver_domains"] = sorted(
                 p.name for p in resolver_dir.iterdir() if p.is_file() and not p.name.startswith(".")
             )
+        except Exception:
+            pass
+
+    tb_dir = Path.home() / "Library/Application Support/Tunnelblick/Configurations"
+    if tb_dir.exists() and tb_dir.is_dir():
+        tb_prefs = {}
+        tb_plist = Path.home() / "Library/Preferences/net.tunnelblick.tunnelblick.plist"
+        if tb_plist.exists():
+            try:
+                tb_prefs = plistlib.loads(tb_plist.read_bytes())
+            except Exception:
+                tb_prefs = {}
+        try:
+            for tblk in sorted(tb_dir.glob("*.tblk")):
+                ovpn_cfg = tblk / "Contents/Resources/config.ovpn"
+                ignore_dns = False
+                has_comp_lzo = False
+                if ovpn_cfg.exists():
+                    try:
+                        cfg_txt = ovpn_cfg.read_text(encoding="utf-8", errors="ignore")
+                        ignore_dns = bool(
+                            re.search(
+                                r'^\s*pull-filter\s+ignore\s+["\']?dhcp-option\s+DNS["\']?',
+                                cfg_txt,
+                                flags=re.M | re.I,
+                            )
+                        )
+                        has_comp_lzo = bool(re.search(r"^\s*comp-lzo\b", cfg_txt, flags=re.M | re.I))
+                    except Exception:
+                        pass
+                use_dns_val = tb_prefs.get(f"{tblk.stem}useDNS")
+                coex["tunnelblick_configs"].append({
+                    "name": tblk.stem,
+                    "ignore_dhcp_dns_directive": ignore_dns,
+                    "use_dns_pref": use_dns_val if isinstance(use_dns_val, int) else None,
+                    "deprecated_comp_lzo": has_comp_lzo,
+                })
         except Exception:
             pass
 
@@ -154,12 +249,36 @@ def detect_network_macos():
         if len(members) > 1:
             coex["duplicate_subnet_interfaces"].append({"subnet": prefix, "interfaces": members})
 
-    if (
-        coex["ovpn_maclifecycle_recent_hits"] >= 10
-        and coex["preferences_plist_mtime_age_sec"] is not None
+    signals = []
+    plist_fresh = (
+        coex["preferences_plist_mtime_age_sec"] is not None
         and coex["preferences_plist_mtime_age_sec"] <= 10.0
+    )
+    if plist_fresh:
+        signals.append("preferences_plist_fresh_write")
+    if coex["ovpn_maclifecycle_recent_hits"] >= 10:
+        signals.append("ovpn_maclifecycle_spam")
+    if coex["clash_unset_dns_recent_hits"] >= 5:
+        signals.append("clash_unset_dns_spam")
+    wifi_cpu_sum = (
+        coex["wifi_daemon_cpu_pct"]["airportd"] + coex["wifi_daemon_cpu_pct"]["WiFiAgent"]
+    )
+    if info["vpn_tunnels"] and wifi_cpu_sum >= 15.0:
+        signals.append("wifi_daemon_high_cpu")
+
+    if (
+        (
+            plist_fresh
+            and (
+                "ovpn_maclifecycle_spam" in signals
+                or "clash_unset_dns_spam" in signals
+                or "wifi_daemon_high_cpu" in signals
+            )
+        )
+        or coex["clash_unset_dns_recent_hits"] >= 10
     ):
         coex["scdynamicstore_storm_suspected"] = True
+    coex["scdynamicstore_storm_signals"] = signals
     info["macos_coexistence_diagnostics"] = coex
     return info
 
@@ -304,7 +423,7 @@ def detect_apps_and_proxybridge():
             result["package_managers"].append("homebrew")
         apps = [p.name for p in Path("/Applications").glob("*") if p.exists()]
         clash_kw = ("clash", "mihomo", "sparkle", "stash", "nyanpasu")
-        vpn_kw = ("openvpn", "wireguard", "cisco", "anyconnect", "secure client", "forti", "globalprotect", "easyconnect", "atrust", "tailscale", "zerotier", "secoclient", "zscaler", "lark", "dingtalk")
+        vpn_kw = ("openvpn", "tunnelblick", "viscosity", "wireguard", "cisco", "anyconnect", "secure client", "forti", "globalprotect", "easyconnect", "atrust", "tailscale", "zerotier", "secoclient", "zscaler", "lark", "dingtalk")
         ai_kw = ("antigravity", "claude", "cursor", "windsurf", "codex")
         pb_kw = ("proxybridge", "proxifier")
         for a in sorted(apps):
