@@ -145,10 +145,15 @@ proxy-groups:
         with open(cfg_file, "w", encoding="utf-8") as f:
             f.write(cfg_text)
 
+        safe_dirs = list(dict.fromkeys([os.path.abspath(source_data_dir)] + [os.path.dirname(os.path.abspath(p)) for p in profile_paths]))
+        env = os.environ.copy()
+        existing_safe = env.get("SAFE_PATHS", "")
+        env["SAFE_PATHS"] = os.pathsep.join([d for d in ([existing_safe] + safe_dirs) if d])
         proc = subprocess.Popen(
             [mihomo_bin, "-d", iso_dir, "-f", cfg_file],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=env,
         )
 
         for _ in range(30):
@@ -234,6 +239,20 @@ proxy-groups:
                     "node": raw_name,
                     "provider": prov,
                     "reason": f"gate3_google_gfe_songzhong_unavail={unavail}_gl={gfe_gl}",
+                })
+                continue
+
+            # Gate 3B: Google Search / Core anti-"送中" check (catches IPs where YouTube GFE hasn't synced yet but Google/CloudCode maps to HK)
+            rc_gs, gs_html = curl_probe(proxy_url, "https://www.google.com/", max_time=5)
+            if rc_gs != 0 or not gs_html:
+                rejected_nodes.append({"node": raw_name, "provider": prov, "reason": "gate3b_google_search_timeout"})
+                continue
+            gs_low = gs_html.lower()
+            if ("google.com.hk" in gs_low) or ('"gl":"hk"' in gs_low) or ("香港" in gs_html):
+                rejected_nodes.append({
+                    "node": raw_name,
+                    "provider": prov,
+                    "reason": "gate3b_google_search_hk_songzhong",
                 })
                 continue
 
