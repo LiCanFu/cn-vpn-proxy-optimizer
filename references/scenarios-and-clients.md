@@ -120,3 +120,5 @@ Never allow two outbound VPNs to run global `TUN` simultaneously without explici
 | **FlClash** | `~/Library/Application Support/com.follow.clash/` | `%APPDATA%\com.follow.clash\` | `~/.local/share/com.follow.clash/` | Script override in app config |
 | **Clash Nyanpasu** | `~/Library/Application Support/clash-nyanpasu/` | `%APPDATA%\clash-nyanpasu\` | `~/.local/share/clash-nyanpasu/` | Global Merge / JavaScript Chain |
 | **Stash** *(macOS/iOS)* | `~/Library/Application Support/ws.stash.app.mac/` | N/A | N/A | Static `.stoverride` YAML (no JS `main()` runtime) |
+
+> **Compatibility Baseline**: Templates target **Mihomo (Clash.Meta) `v1.18+`** (verified on `v1.19.35` / `Clash Verge Rev v2.6.0`, including `SAFE_PATHS` for `v1.19.9+` and `override.ip-version` enum `dual | ipv4 | ipv6 | ipv4-prefer | ipv6-prefer`). Legacy EOL Clash Premium cores are not supported. Shadowrocket exports maintain full **`v2.2.20+`** backward compatibility by avoiding `DOMAIN-WILDCARD` and Mihomo-only keys.

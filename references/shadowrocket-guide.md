@@ -20,9 +20,11 @@ When a user has completed Clash/Mihomo optimization on desktop and wants to brin
 ```bash
 python3 <skill_dir>/scripts/generate_shadowrocket_conf.py \
   --corridor east \
+  --prefer-ipv6 \
   --exclude-cheap-transit \
   --preferred-region US \
   --preferred-primary-regex "FixedUS-NodePrefix" \
+  --fixed-primary-interval 300 \
   --ai-audit-json /path/to/verify_ai_nodes_output.json \
   --primary-regex "\\|" \
   --backup-regex "【亚洲】" \
@@ -31,8 +33,12 @@ python3 <skill_dir>/scripts/generate_shadowrocket_conf.py \
 
 - `--exclude-cheap-transit` (optional, recommended when subscriptions include ample IEPL/专线/VLESS/V6 lines) excludes public-internet `中转|直连` nodes from daily Asia auto groups to prevent high-loss relays from breaking Telegram / long-lived sockets.
 - `--preferred-region US` (optional) places `🇺🇸 美国纯净` first in `💎 纯净节点` so Shadowrocket automatically matches the user's Google account region upon import without manual switching.
-- `--preferred-primary-regex` (optional, paired with `--preferred-region`) upgrades the preferred clean country group from `url-test` into a `fallback` chain (`固定主力` -> `备胎池`), locking Google/AI traffic to a stable dedicated/fixed IP with automatic failover.
-- `📺 视频流媒体` defaults to `⚡ 纯净自动极速` so YouTube stays completely off "送中" relays without burning expensive 3x US traffic packs.
+- `--preferred-primary-regex` (optional, paired with `--preferred-region`) upgrades the preferred clean country group from `url-test` into a pure-region 2-tier `fallback` chain (`固定主力` -> `备胎池`, never mixing other countries) **and automatically excludes the fixed primary node from `备胎池`, `⚡ 纯净自动极速` (YouTube/Streaming), and `🇺🇸 美国自动`** so only 1 group probes it (reducing background IP/TCP pings by >75% and protecting annual fixed-IP quotas).
+- `--fixed-primary-interval 300` (optional, default `300`) sets a relaxed probe interval for the fixed primary `fallback` + `固定主力` group.
+- `--prefer-ipv6` (optional) sets `prefer-ipv6 = true` (when `ipv6 = true`), preferring IPv6 for dual-stack servers on 4G/5G/MiFi CGNAT networks (useful when a provider excludes IPv6 from client IP limits while automatically falling back to IPv4 if IPv6 is unavailable or turned off).
+- `--block-quic` (optional, off by default) adds `block-quic = all-proxy` to mitigate mobile carrier UDP/HTTP3 throttling.
+- **Modern Directives & Backward Compatibility (`Shadowrocket v2.2.20+` through 2026 releases)**: Outputs `proxy-dns-server` (pure-IP domestic DoH) and `always-real-ip` (LAN/captive/QQ/corporate domains), while deliberately avoiding `v2.2.65+`-only `DOMAIN-WILDCARD` and unsupported Mihomo keys (`expected-status` / `hidden`) so both older and latest Shadowrocket builds parse cleanly.
+- `📺 视频流媒体` defaults to `⚡ 纯净自动极速` so YouTube stays completely off "送中" relays without burning expensive 3x US traffic packs or fixed-IP quotas.
 
 ## iPhone Import Steps (Zero Third-Party Servers)
 

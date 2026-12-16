@@ -1,5 +1,7 @@
 // Parameterized Global Script.js Template (Minimalist 5-Card UI + Hidden Auto-Engine)
 // Supports both Single-Subscription profiles and Multi-Subscription (proxy-providers) failover profiles!
+// Compatibility Baseline: Mihomo (Clash.Meta) v1.18+ (verified through v1.19.35 / Clash Verge Rev v2.6.0).
+// Not compatible with legacy EOL Clash Premium cores (< v1.18 lacks cache-algorithm/expected-status/direct-nameserver-follow-policy).
 
 const USER_OPTIONS = {
   // Geographic corridor: "east" (华东沪苏浙) | "south" (华南广深闽) | "north" (华北东北) | "inland" (西南华中西北)
@@ -16,6 +18,10 @@ const USER_OPTIONS = {
   // Optional subset of provider names that contain Asia/corridor nodes (leave empty [] to use all providers).
   // Useful when aggregating a pure-US/EU fixed-IP subscription alongside Asia subscriptions to prevent empty-group errors.
   asiaProviders: [],
+  // Optional dedicated/shared fixed-IP clean provider names (e.g. ["DMIT_US"]).
+  // Automatically isolated from redundant multi-group url-test probes (streaming/global/US-auto) to prevent
+  // IP-hopping & TCP-limit alerts while remaining Tier 1 inside its pure-region failover group and manual list.
+  fixedPrimaryCleanProviders: [],
   // Top 2 fastest verified non-US clean countries from scripts/verify_ai_nodes.py (paired with "US")
   cleanTopCountries: ["SG", "JP"],
   // Optional preferred fixed country for 💎 纯净节点 matching user's Google account ToS region (e.g. "US", "SG", "JP", or "" for auto failover first)
@@ -61,9 +67,20 @@ const URL_TEST_AI_STRICT = {
   url: AI_VERIFY_URL,
   "expected-status": "200",
   interval: 180,
-  timeout: 2500,
+  timeout: 4500,
   tolerance: 50,
-  lazy: false,
+  lazy: true,
+  hidden: true,
+};
+
+const URL_TEST_FIXED_PRIMARY = {
+  type: "url-test",
+  url: AI_VERIFY_URL,
+  "expected-status": "200",
+  interval: 300,
+  timeout: 4500,
+  tolerance: 50,
+  lazy: true,
   hidden: true,
 };
 
@@ -82,8 +99,18 @@ const FALLBACK_AI_STRICT = {
   url: AI_VERIFY_URL,
   "expected-status": "200",
   interval: 180,
-  timeout: 2500,
-  lazy: false,
+  timeout: 4500,
+  lazy: true,
+  hidden: true,
+};
+
+const FALLBACK_FIXED_PRIMARY = {
+  type: "fallback",
+  url: AI_VERIFY_URL,
+  "expected-status": "200",
+  interval: 300,
+  timeout: 4500,
+  lazy: true,
   hidden: true,
 };
 
@@ -443,6 +470,12 @@ function buildMultiProviderGroups(providerNames) {
   const globalCleanProvs = pickActiveProviders(
     USER_OPTIONS.cleanProvidersByCountry.ALL
   );
+  const fixedPrimarySet = new Set(USER_OPTIONS.fixedPrimaryCleanProviders || []);
+  const filterOutFixedPrimary = (provs) => {
+    const rest = provs.filter((p) => !fixedPrimarySet.has(p));
+    return rest.length > 0 ? rest : provs;
+  };
+  const poolCleanProvs = filterOutFixedPrimary(globalCleanProvs);
 
   asiaProvs.forEach((prov, idx) => {
     const isPrimary = idx === 0;
@@ -457,7 +490,7 @@ function buildMultiProviderGroups(providerNames) {
     });
   });
 
-  globalCleanProvs.forEach((prov) => {
+  poolCleanProvs.forEach((prov) => {
     const cleanAllId = `_内部_${prov}_纯净全区`;
     cleanGlobalChain.push(cleanAllId);
     hiddenInternalGroups.push({
@@ -483,12 +516,13 @@ function buildMultiProviderGroups(providerNames) {
     if (!validProvs || validProvs.length === 0) continue;
 
     const ccChain = [];
+    const hasFixedInCc = validProvs.some((p) => fixedPrimarySet.has(p));
     for (const prov of validProvs) {
       const gid = `_内部_${prov}_纯净_${cc}`;
       ccChain.push(gid);
       hiddenInternalGroups.push({
         name: gid,
-        ...URL_TEST_AI_STRICT,
+        ...(fixedPrimarySet.has(prov) ? URL_TEST_FIXED_PRIMARY : URL_TEST_AI_STRICT),
         use: [prov],
         filter: meta.re2,
         "exclude-filter": RE2_CLEAN_AUTO_EXCLUDE,
@@ -507,13 +541,13 @@ function buildMultiProviderGroups(providerNames) {
     cleanRegionalGroups.push(
       {
         name: failoverName,
-        ...FALLBACK_AI_STRICT,
+        ...(hasFixedInCc ? FALLBACK_FIXED_PRIMARY : FALLBACK_AI_STRICT),
         proxies: ccChain,
       },
       {
         name: fastName,
         ...URL_TEST_AI_STRICT,
-        use: validProvs,
+        use: filterOutFixedPrimary(validProvs),
         filter: meta.re2,
         "exclude-filter": RE2_CLEAN_AUTO_EXCLUDE,
       }
@@ -601,7 +635,7 @@ function buildMultiProviderGroups(providerNames) {
     {
       name: "⚡ 纯净自动极速 (全场最快)",
       ...URL_TEST_AI_STRICT,
-      use: globalCleanProvs,
+      use: poolCleanProvs,
       filter: RE2_CLEAN_GLOBAL_FILTER,
       "exclude-filter": RE2_CLEAN_AUTO_EXCLUDE,
     },
@@ -613,7 +647,7 @@ function buildMultiProviderGroups(providerNames) {
     {
       name: "🇺🇸 美国自动",
       ...URL_TEST_AI_STRICT,
-      use: USER_OPTIONS.cleanProvidersByCountry.US || providerNames,
+      use: filterOutFixedPrimary(USER_OPTIONS.cleanProvidersByCountry.US || providerNames),
       filter: COUNTRY_META.US.re2,
       "exclude-filter": RE2_CLEAN_AUTO_EXCLUDE,
     },

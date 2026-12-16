@@ -39,3 +39,26 @@ proxy-providers:
       interval: 300
       timeout: 4000
       lazy: false
+
+  # 可选：第 3 家独立/合租固定 IP 纯净订阅（如美区固定车，配合 Script.js fixedPrimaryCleanProviders 使用）
+  # 防跳 IP & 低 TCP 占用要点：
+  #   - lazy: true + interval: 600（空闲零后台探活）
+  #   - ip-version 按场景二选一（Mihomo 合法枚举: dual / ipv4 / ipv6 / ipv4-prefer / ipv6-prefer）：
+  #       * ipv6-prefer：适合 4G/5G 随身 Wi-Fi / 蜂窝 CGNAT 且服务端 IPv6 不计入 IP 限制（服务端关 IPv6 时自动回退 IPv4）
+  #       * ipv4：适合固定宽带 IPv4 + 服务端双栈均计数且本地临时 IPv6 轮换的场景
+  #   - 如移动 CGNAT IPv4 仍被误报，可在 override 下追加 dialer-proxy: "<固定单个1x前置节点>" 实现服务端恒定 1 IP
+  # FixedCleanSub:
+  #   type: http
+  #   url: "https://example-fixed-ip.com/subscribe?token=REPLACE_WITH_TOKEN_3"
+  #   path: ./proxy_providers/fixed_clean.yaml
+  #   interval: 43200
+  #   override:
+  #     additional-prefix: "[固定] "
+  #     ip-version: ipv6-prefer
+  #   health-check:
+  #     enable: true
+  #     url: https://ios.chat.openai.com/public-api/mobile/server_status/v1
+  #     expected-status: "200"
+  #     interval: 600
+  #     timeout: 4500
+  #     lazy: true

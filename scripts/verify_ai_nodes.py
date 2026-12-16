@@ -93,7 +93,7 @@ def curl_probe(proxy_url, url, max_time=5, method="GET", json_body=None, status_
     return proc.returncode, proc.stdout
 
 
-def audit_ai_nodes(mihomo_bin, source_data_dir, profile_paths, rounds=3):
+def audit_ai_nodes(mihomo_bin, source_data_dir, profile_paths, rounds=3, exclude_node_regex="", ip_version="dual"):
     iso_dir = tempfile.mkdtemp(prefix="mihomo_ai_audit_")
     clean_nodes = []
     rejected_nodes = []
@@ -107,6 +107,7 @@ def audit_ai_nodes(mihomo_bin, source_data_dir, profile_paths, rounds=3):
 
         providers_yaml = []
         prov_names = []
+        ip_ver_line = f'\n      ip-version: "{ip_version}"' if ip_version and ip_version != "dual" else ""
         for idx, p in enumerate(profile_paths):
             pname = f"Sub{idx + 1}"
             prov_names.append(pname)
@@ -116,20 +117,28 @@ def audit_ai_nodes(mihomo_bin, source_data_dir, profile_paths, rounds=3):
     type: file
     path: "{abs_p}"
     override:
-      additional-prefix: "[{pname}] " """
+      additional-prefix: "[{pname}] "{ip_ver_line}"""
             )
 
         mixed_port = 17935
         ctrl_port = 19135
         use_list = ", ".join(prov_names)
+        base_excl = r"(?i)剩余|流量|到期|重置|官网|套餐|过期|有效|网址|客服|通知|群组|频道|测试|\btest\b"
+        if exclude_node_regex:
+            # Escape double quotes for YAML double-quoted string
+            safe_user_excl = exclude_node_regex.replace("\\", "\\\\").replace('"', '\\"')
+            full_excl = base_excl.replace("\\", "\\\\") + "|" + safe_user_excl
+        else:
+            full_excl = base_excl.replace("\\", "\\\\")
+        sandbox_ipv6 = "false" if ip_version == "ipv4" else "true"
         cfg_text = f"""mixed-port: {mixed_port}
 mode: global
 log-level: silent
-ipv6: true
+ipv6: {sandbox_ipv6}
 external-controller: 127.0.0.1:{ctrl_port}
 dns:
   enable: true
-  ipv6: true
+  ipv6: {sandbox_ipv6}
   default-nameserver: [223.5.5.5, 119.29.29.29]
   nameserver: [https://223.5.5.5/dns-query, https://1.12.12.12/dns-query]
 proxy-providers:
@@ -139,7 +148,7 @@ proxy-groups:
     type: select
     use: [{use_list}]
     filter: "(?i)美国|新加坡|日本|韩国|台湾|英国|德国|加拿大|澳洲|澳大利亚|🇺🇸|🇸🇬|🇯🇵|🇰🇷|🇹🇼|🇬🇧|🇩🇪|🇨🇦|🇦🇺|美区|狮城|首尔|United States|Singapore|Japan|Korea|Taiwan|\\\\b(US|SG|JP|KR|TW|GB|UK|DE|CA|AU)\\\\b"
-    exclude-filter: "(?i)剩余|流量|到期|重置|官网|套餐|过期|有效|网址|客服|通知|群组|频道|测试|\\\\btest\\\\b"
+    exclude-filter: "{full_excl}"
 """
         cfg_file = os.path.join(iso_dir, "audit.yaml")
         with open(cfg_file, "w", encoding="utf-8") as f:
@@ -352,10 +361,19 @@ def main():
     parser.add_argument("--data-dir", required=True, help="Mihomo config directory containing geoip.dat/geosite.dat")
     parser.add_argument("--profiles", nargs="+", required=True, help="One or more subscription YAML files to audit")
     parser.add_argument("--rounds", type=int, default=3, help="Consecutive stability rounds per node (default: 3)")
+    parser.add_argument("--exclude-node-regex", default="", help="Optional RE2 regex to skip known dedicated/shared fixed-IP nodes (e.g. 'DMIT') to avoid unnecessary probe traffic")
+    parser.add_argument("--ip-version", choices=["dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"], default="dual", help="Optional Mihomo override.ip-version for sandbox probes (default: dual)")
     args = parser.parse_args()
 
     mihomo_bin = find_mihomo_binary()
-    report = audit_ai_nodes(mihomo_bin, args.data_dir, args.profiles, rounds=args.rounds)
+    report = audit_ai_nodes(
+        mihomo_bin,
+        args.data_dir,
+        args.profiles,
+        rounds=args.rounds,
+        exclude_node_regex=args.exclude_node_regex,
+        ip_version=args.ip_version,
+    )
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
