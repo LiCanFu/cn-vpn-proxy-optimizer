@@ -4,13 +4,14 @@ description: >-
   Use this skill when a user in Mainland China wants to inspect, optimize, or troubleshoot
   Clash-family proxy clients (Clash Verge Rev, Mihomo Party, FlClash, Clash Nyanpasu, Stash),
   coexist with a corporate intranet VPN (OpenVPN, AnyConnect, EasyConnect/aTrust, WireGuard, FortiClient),
-  coordinate multiple outbound VPN/proxy clients, or configure seamless per-app routing (ProxyBridge/Proxifier)
-  for Antigravity (AGY), Claude, Cursor, and developer tools.
+  coordinate multiple outbound VPN/proxy clients, or optimize routing for Antigravity (AGY),
+  Claude, Cursor, and developer tools (with optional ProxyBridge/Proxifier only for closed VPN splits
+  or legacy non-proxy-aware apps).
 ---
 
 # Mainland China Clash & Multi-VPN Coexistence Optimizer (`cn-vpn-proxy-optimizer`)
 
-This skill guides the agent through an automated, safe, 5-phase workflow to diagnose and optimize Clash/Mihomo-based proxy setups across Mainland China cities and ISPs—supporting standalone Clash, Clash + Corporate Intranet VPN, Clash + Secondary Outbound VPN, and automatic Antigravity (`agy`) / AI IDE acceleration via ProxyBridge.
+This skill guides the agent through an automated, safe, 5-phase workflow to diagnose and optimize Clash/Mihomo-based proxy setups across Mainland China cities and ISPs—supporting standalone Clash, Clash + Corporate Intranet VPN, Clash + Secondary Outbound VPN, and native TUN-free Antigravity (`agy`) / AI IDE acceleration.
 
 ## Core Safety Guardrails
 
@@ -35,7 +36,7 @@ Analyze the JSON output before talking to the user:
 - **OS, Active NICs & IPv6**: Check `network.has_global_ipv6` and `network.ipv6_isp_hint` (`CMCC` Mobile `2409::`, `CT` Telecom `240e::`, `CU` Unicom `2408::`). **Critical**: Only enable `ipv6: true` / `dns.ipv6: true` when `has_global_ipv6` is `true`; if `false`, force `ipv6: false` to prevent dual-stack Happy Eyeballs stalls!
 - **Clash Clients & Subscriptions**: Check detected client (`Clash Verge Rev`, `Mihomo Party`, `FlClash`, etc.), `mixed_port`, `tun_enabled`, `proxy_guard`, and subscription node distribution (regions, pseudo-nodes, `>=4x` high-multiplier nodes).
 - **Corporate / Secondary VPNs**: Check installed VPN apps and `network.vpn_tunnels` (`split-tunnel` vs `full-tunnel` default route hijack).
-- **AI Apps & Per-App Transparent Proxy**: Check whether `Antigravity` (`agy`), `Claude`, or `Cursor` are installed, and whether `ProxyBridge` / `Proxifier` is installed and pointing to the active Clash `mixed_port`.
+- **AI Apps & Native System Proxy Support**: Check whether `Antigravity` (`agy`), `Claude`, or `Cursor` are installed, plus `apps.antigravity_version` and `apps.antigravity_native_sysproxy`. Antigravity **`v2.39.0+`** natively honors OS System Proxy (`TUN: false`) without needing ProxyBridge. If `antigravity_native_sysproxy` is `false` (`< 2.39.0`), remind the user to **update Antigravity** rather than installing ProxyBridge. If `ProxyBridge` is installed solely for AGY on a `v2.39.0+` setup, advise disabling its macOS Network Extension (`System Settings -> General -> Login Items & Extensions -> Network Extensions`) to avoid continuous background CPU/battery drain.
 
 ---
 
@@ -61,13 +62,13 @@ If `detect_env.py` shows `clash_clients` is empty (`[]`) **and** the user confir
 Present a concise 5–8 line summary of what Phase 1 detected, then ask the user (using `ask_question` or concise numbered prompts) ONLY for missing context:
 
 1. **Confirm Scenario** (see [scenarios-and-clients.md](./references/scenarios-and-clients.md) for architecture rules):
-   - **Scenario 1 — Pure Standalone Clash Outbound**: Single Clash client for Mainland China daily browsing, dev tools, and AI. (Ask whether they prefer **System Proxy** or full **TUN Mode**; if AGY is installed and no Corporate VPN is used, TUN Mode covers AGY natively without needing ProxyBridge.)
+   - **Scenario 1 — Pure Standalone Clash Outbound**: Single Clash client for Mainland China daily browsing, dev tools, and AI. (Ask whether they prefer **System Proxy** or full **TUN Mode**; note that Antigravity `v2.39.0+` works natively under System Proxy without TUN or ProxyBridge.)
    - **Scenario 2 — Clash + Secondary Outbound VPN/Proxy Client**:
      - *Mode 2A (Port/Config Merge — Recommended if secondary tool exposes local SOCKS5/HTTP/WireGuard)*: Inject the secondary outbound port into Mihomo `proxies` (optionally with `dialer-proxy`) so one Clash rule engine dispatches traffic cleanly.
      - *Mode 2B (Closed Commercial VPN App or Dual Proprietary Clients + ProxyBridge)*: Keep at most ONE global TUN (or bind Clash `interface-name: <physical_nic>` to avoid VPN-over-VPN tunneling) and route specific apps via [proxybridge-guide.md](./references/proxybridge-guide.md).
    - **Scenario 3 — Clash + Corporate Intranet VPN**:
      - Use **Layered Coexistence**: Clash in **System Proxy Mode (`TUN: false`)** + **Proxy Guard (`10s`)** + Corporate VPN in `utun` + **Three-Way DNS Isolation** (`"system"` isolated strictly to corporate & LAN domains, never used for public `cn`).
-     - If `Antigravity` (`agy`) is installed: Automatically include **ProxyBridge** integration (`socks5h` with `sendDomain: true` -> Clash `mixed_port`) because AGY's background `language_server` subprocesses do not reliably follow macOS GUI system proxy when Clash TUN is off.
+     - If `Antigravity` (`agy`) is installed: **No ProxyBridge is needed** on Antigravity `v2.39.0+` (it natively follows OS System Proxy while Clash stays in `TUN: false`). If Phase 1 detected an older AGY version (`< 2.39.0`), prompt the user to **update Antigravity** instead of introducing ProxyBridge; if an older ProxyBridge Network Extension is still active solely for AGY, recommend disabling/removing it to save battery.
 2. **Multi-Subscription Aggregation & Failover (Universal Default — Independent of Scenario 1/2/3!)**:
    - **When >= 2 subscriptions are detected**: Automatically offer and build a local `proxy-providers` aggregated profile ([multi-sub-failover-template.yaml](./references/multi-sub-failover-template.yaml)) by default regardless of which scenario (1, 2, or 3) the user is in! Just confirm which subscription is **Primary** (e.g., monthly-reset quota) vs. **Backup** (e.g., non-expiring traffic pack), and provide default `🛡️ 自动容灾 (主力优先·省流量)` (`fallback`) + 1-click `⚡ 极速混选 (两家谁快用谁)` (`url-test`). Never use public online Subconverter websites (token leak risk).
    - **When only 1 subscription is detected**: Briefly ask in Phase 2 whether the user has any backup subscription URL they want to aggregate for automatic failover; if not, proceed with single-subscription optimization and inform them in Phase 5 that a 2nd subscription can be added for automatic failover anytime in the future.
@@ -107,7 +108,7 @@ Wait for explicit user confirmation before modifying any system or client config
    - Apply **Anti-Spoofing Test URL & Strict Status Gating**: Use `https://cp.cloudflare.com/generate_204` **with `"expected-status": "204"`** on all daily `url-test` / `fallback` / `proxy-providers` health checks (prevents half-dead nodes returning HTTP 403/502/200 splash pages from passing health checks) and `expected-status: "200"` on `ios.chat.openai.com` for clean-node groups, with `unified-delay: true`, `tolerance: 50`, and quality-first node sorting (`IEPL/IPLC/专线/CN2/9929/V6` before `中转/直连`).
    - **Exclude Cheap Transit/Direct Relays When Dedicated Lines Exist**: When the user's subscription(s) contain ample `IEPL`/`IPLC`/`专线`/`VLESS`/`V6` nodes across Asia, set `USER_OPTIONS.excludeCheapTransitInAuto = true` (and `--exclude-cheap-transit` for Shadowrocket) so low-ping but high-packet-loss public `中转`/`直连` nodes cannot hijack `url-test` and break long-lived sockets (Telegram, Discord, SSH). When aggregating a pure-US/EU fixed-IP subscription alongside Asia subscriptions, populate `USER_OPTIONS.asiaProviders` so Mihomo never creates empty Asia provider groups.
    - Route `💎 纯净节点` (including full Antigravity `PROCESS-NAME,language_server`, `DOMAIN-KEYWORD,cloudcode-pa`, `DOMAIN-KEYWORD,aicode`, `aiplatform.googleapis.com`, `oauth2.googleapis.com`, `accounts.google.com`, OpenAI, Claude/Anthropic, Google Gemini, Cursor, Perplexity, Grok, Copilot, Apple Intelligence, **and** `GEOSITE,google` / `GEOIP,google` excluding YouTube) strictly to the 4-gate verified `💎 纯净节点` group, while routing Chinese AI (`deepseek.com`, `kimi.com`, `doubao.com`, `qwen.ai`, `bigmodel.cn`, etc.) and Steam CN download CDNs to `DIRECT`.
-   - If AGY + Scenario 2B/3 applies, verify or generate ProxyBridge config per [proxybridge-guide.md](./references/proxybridge-guide.md).
+   - If Mode 2B (closed commercial VPN app-level split) or a legacy non-proxy-aware app specifically requires per-app transparent proxying, verify or generate ProxyBridge config per [proxybridge-guide.md](./references/proxybridge-guide.md). Do **not** install ProxyBridge for Antigravity `v2.39.0+`.
 4. **Offline Mihomo Core Pre-Flight (`mihomo -t`)**:
    - Simulate the merged output for every subscription and run `<mihomo_binary> -t -d <config_dir> -f <staged.yaml>`.
    - Fix any schema, loop, or geodata errors until `test is successful` with **0 errors and 0 warnings**.
@@ -125,7 +126,7 @@ Wait for explicit user confirmation before modifying any system or client config
    - **Corporate VPN Coexistence** *(if Scenario 3)*:
      - Verify OS system proxy bypass list (`scutil --proxy` on macOS) contains all corporate domains.
      - If Corporate VPN is currently connected, run `route -n get 223.5.5.5` and `route -n get <proxy_server_ip>` to confirm external traffic stays on the physical NIC (`Split-Tunnel`) or warn & apply `interface-name` / `pull-filter ignore "redirect-gateway"` if `Full-Tunnel` is detected.
-   - **AGY / ProxyBridge Check** *(if applicable)*: Confirm ProxyBridge target port matches Clash `mixed_port` (`sendDomain: true`) and LAN/Corporate hosts bypass cleanly with `protocol: BOTH`.
+   - **AGY / Per-App Proxy Check** *(if applicable)*: Confirm `Antigravity` (`v2.39.0+`) routes `daily-cloudcode-pa.googleapis.com` directly through Clash's `💎 纯净节点` via OS System Proxy. (Only audit ProxyBridge if explicitly used for Mode 2B or non-proxy-aware apps.)
 
 ---
 

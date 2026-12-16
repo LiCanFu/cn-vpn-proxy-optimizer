@@ -219,12 +219,19 @@ def detect_clash_clients():
     return found
 
 
+def _version_tuple(ver_str):
+    nums = [int(x) for x in re.findall(r"\d+", ver_str or "")]
+    return tuple(nums[:3]) if nums else ()
+
+
 def detect_apps_and_proxybridge():
     result = {
         "installed_clash_apps": [],
         "package_managers": [],
         "corporate_vpn_apps": [],
         "ai_and_dev_apps": [],
+        "antigravity_version": None,
+        "antigravity_native_sysproxy": None,
         "per_app_proxy_tools": [],
         "proxybridge_config": None,
     }
@@ -247,6 +254,16 @@ def detect_apps_and_proxybridge():
                 result["ai_and_dev_apps"].append(a)
             if any(k in al for k in pb_kw):
                 result["per_app_proxy_tools"].append(a)
+
+        agy_plist = Path("/Applications/Antigravity.app/Contents/Info.plist")
+        if agy_plist.exists():
+            try:
+                ver = plistlib.loads(agy_plist.read_bytes()).get("CFBundleShortVersionString")
+                if ver:
+                    result["antigravity_version"] = str(ver)
+                    result["antigravity_native_sysproxy"] = _version_tuple(str(ver)) >= (2, 39, 0)
+            except Exception:
+                pass
 
         pb_plist = Path.home() / "Library/Containers/com.interceptsuite.ProxyBridge/Data/Library/Preferences/com.interceptsuite.ProxyBridge.plist"
         if pb_plist.exists():

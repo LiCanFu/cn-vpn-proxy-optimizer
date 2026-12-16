@@ -1,11 +1,14 @@
-# ProxyBridge Integration Guide (Antigravity / AI Apps + Multi-VPN)
+# ProxyBridge Integration Guide (Optional — Mode 2B / Legacy Non-Proxy-Aware Apps)
 
 ## When ProxyBridge Is Needed vs. Not Needed
 
-1. **Needed**:
-   - **Scenario 3 (Clash + Corporate Intranet VPN)** when `Antigravity` (`agy`), `Claude`, or `Cursor` is installed: Clash keeps `TUN: false` (System Proxy only) to avoid colliding with Corporate VPN `utun`, while AGY's Go/Rust background binaries (`language_server*`, `agy-desktop-*`) do not honor macOS GUI System Proxy cleanly -> **ProxyBridge** intercepts only those specific processes via `NETransparentProxyProvider` and forwards them to Clash's `socks5h://127.0.0.1:<mixed_port>` (`sendDomain: true`).
-   - **Scenario 2B (App-Level Multi-Proxy Split)**: Browser uses Clash (`7897`), while AGY / Claude routes directly to a secondary outbound client's local SOCKS5 port (e.g. `12450`).
+> **Important (Antigravity `v2.39.0+` Update):** Modern Antigravity (`v2.39.0+`) natively honors macOS/Windows OS System Proxy without TUN. **Do NOT install ProxyBridge for Antigravity** — its macOS `NETransparentProxyProvider` system extension consumes continuous background CPU/battery (`2%–6%`). If a user has Antigravity `< v2.39.0`, prompt them to **update Antigravity** instead. If they previously installed ProxyBridge solely for AGY, guide them to disable it under **System Settings -> General -> Login Items & Extensions -> Network Extensions** and drag `/Applications/ProxyBridge.app` to Trash.
+
+1. **Needed (Narrow Edge Cases Only)**:
+   - **Scenario 2B (App-Level Multi-Proxy Split)**: Browser uses Clash (`7897`), while a specific desktop app must route directly to a secondary outbound client's local SOCKS5 port (e.g. `12450`).
+   - **Legacy / Non-Proxy-Aware Apps in Scenario 3 (`TUN: false`)**: Desktop/CLI binaries that ignore both OS System Proxy and `HTTP_PROXY`/`HTTPS_PROXY` and lack an in-app SOCKS5 setting.
 2. **NOT Needed**:
+   - **Antigravity (`agy`) `v2.39.0+` in Scenario 1 or Scenario 3**: Works natively via OS System Proxy with zero extra overhead.
    - **Scenario 1 with Clash TUN Mode enabled**: Clash TUN already captures all processes system-wide. Disable ProxyBridge to avoid double interception.
 
 ---

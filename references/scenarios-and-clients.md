@@ -39,7 +39,7 @@ When Phase 1 + user confirmation indicates no Clash-family client is installed o
 - **When to use**: Home Mac/PC or personal laptop without corporate VPN requirements.
 - **Recommended Mode**:
   - **Without AGY / CLI heavy needs**: System Proxy Mode (`enable_system_proxy: true`, `enable_tun_mode: false`). Lowest CPU overhead.
-  - **With Antigravity (`agy`), Claude Code, Cursor, or heavy CLI tools**: Either enable Clash **TUN Mode** (`stack: mips` or `mixed`, `dns-hijack: [any:53, tcp://any:53]`) **OR** use System Proxy + **ProxyBridge** per-app forwarding. **Do NOT run both Clash TUN and ProxyBridge simultaneously** (redundant interception).
+  - **With Antigravity (`agy` v2.39.0+), Claude, Cursor**: System Proxy Mode works natively out of the box (lowest CPU/battery overhead); enable Clash **TUN Mode** (`stack: mips` or `mixed`, `dns-hijack: [any:53, tcp://any:53]`) only if you also need transparent proxying for CLI tools that ignore `HTTP_PROXY`/OS System Proxy. If Antigravity is `< v2.39.0`, prompt the user to update Antigravity rather than installing ProxyBridge. **Do NOT run both Clash TUN and ProxyBridge simultaneously**.
 - **DNS Policy**: Pure IP encrypted DoH (`https://223.5.5.5/dns-query`, `https://1.12.12.12/dns-query`) for `geosite:cn`, encrypted proxy DoH (`https://1.1.1.1/dns-query`, `https://8.8.8.8/dns-query`) for `geosite:geolocation-!cn,gfw`, `"system"` reserved only for `geosite:private` / `+.local` / `+.lan`.
 
 ---
@@ -86,7 +86,7 @@ Never allow two outbound VPNs to run global `TUN` simultaneously without explici
        - Adding `pull-filter ignore "redirect-gateway"` + explicit internal `route` lines to `.ovpn` (if editable), OR
        - Setting `interface-name: <physical_nic>` in Clash `Merge.yaml` while relying on OS System Proxy Bypass + ProxyBridge `DIRECT` rules for corporate subnets/domains!
   5. **Antigravity (`agy`) Coexistence**:
-     - Automatically pair with **ProxyBridge** (`socks5h://127.0.0.1:<mixed_port>`, `sendDomain: true`), adding Corporate domains & private CIDRs to ProxyBridge Rule #0 (`DIRECT`, `protocol: BOTH`).
+     - Antigravity **`v2.39.0+`** natively respects macOS/Windows System Proxy (`TUN: false`), so **no ProxyBridge is needed**. If `detect_env.py` reports an older Antigravity version (`< 2.39.0`), prompt the user to update Antigravity. If ProxyBridge was previously installed solely for AGY, advise disabling its macOS Network Extension to eliminate continuous background CPU/battery drain.
 
 ---
 
