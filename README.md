@@ -202,7 +202,11 @@ Phase 3 会先创建时间戳快照备份与一键 `rollback.sh`，并强制通�
 - **开源协议**：[MIT License](./LICENSE)
 
 <div align="center">
-  <a href="https://star-history.com/#qybgh/cn-vpn-proxy-optimizer&Date">
-    <img src="https://api.star-history.com/svg?repos=qybgh/cn-vpn-proxy-optimizer&type=Date" alt="Star History Chart" width="600" />
+  <a href="https://www.star-history.com/#qybgh/cn-vpn-proxy-optimizer&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/image?repos=qybgh/cn-vpn-proxy-optimizer&type=date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/image?repos=qybgh/cn-vpn-proxy-optimizer&type=date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/image?repos=qybgh/cn-vpn-proxy-optimizer&type=date" width="640" />
+    </picture>
   </a>
 </div>
