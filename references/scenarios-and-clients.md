@@ -83,9 +83,12 @@ Never allow two outbound VPNs to run global `TUN` simultaneously without explici
      - Overseas & AI -> Encrypted proxy tunnel + `https://1.1.1.1/dns-query` / `https://8.8.8.8/dns-query`.
   4. **Full-Tunnel Corporate VPN Contingency**:
      - If Phase 1/4 detects Corporate VPN pushes `0.0.0.0/1` (`redirect-gateway def1` Full-Tunnel), offer either:
-       - Adding `pull-filter ignore "redirect-gateway"` + explicit internal `route` lines to `.ovpn` (if editable), OR
+       - Adding `pull-filter ignore "redirect-gateway"` + explicit internal `route` lines to `.ovpn` (requires OpenVPN 2.x / **Tunnelblick**; **OpenVPN Connect 3.x** ignores `pull-filter`), OR
        - Setting `interface-name: <physical_nic>` in Clash `Merge.yaml` while relying on OS System Proxy Bypass + ProxyBridge `DIRECT` rules for corporate subnets/domains!
-  5. **Antigravity (`agy`) Coexistence**:
+  5. **macOS `OpenVPN Connect` + `Clash Verge Rev` `SCDynamicStore` Storm Prevention**:
+     - When `OpenVPN Connect` pushes `dhcp-option DNS` alongside `Clash Verge Rev` (`enable_system_proxy: true`), `ovpnagent`'s volatile `Setup:/.../DNS` write and `sysproxy-rs`'s `State:/Network/Global/IPv4` `SCPreferencesApplyChanges()` hook can enter a ~1.2s loop (`MacLifeCycle NET_IFACE`, `airportd`/`WiFiAgent` 20–30% CPU) even when `enable_proxy_guard: false`.
+     - Prefer **Tunnelblick** (OpenVPN 2.x) + `pull-filter ignore "dhcp-option DNS"` + `/etc/resolver/<corp-domain>` (`nameserver <vpn_dns>`), OR disable Clash Verge `enable_system_proxy` and use static macOS Wi-Fi proxy (`127.0.0.1:<mixed_port>`) / Clash TUN mode with `tun.route-exclude-address` excluding VPN subnets.
+  6. **Antigravity (`agy`) Coexistence**:
      - Antigravity **`v2.39.0+`** natively respects macOS/Windows System Proxy (`TUN: false`), so **no ProxyBridge is needed**. If `detect_env.py` reports an older Antigravity version (`< 2.39.0`), prompt the user to update Antigravity. If ProxyBridge was previously installed solely for AGY, advise disabling its macOS Network Extension to eliminate continuous background CPU/battery drain.
 
 ---

@@ -13,6 +13,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -98,6 +99,68 @@ def detect_network_macos():
                 "route_count": meta["route_count"],
                 "sample_subnets": meta["sample_Subnets"],
             })
+
+    # macOS OpenVPN Connect + Clash Verge Rev SCDynamicStore storm diagnostics (read-only)
+    coex = {
+        "scdynamicstore_storm_suspected": False,
+        "preferences_plist_mtime_age_sec": None,
+        "ovpn_maclifecycle_recent_hits": 0,
+        "etc_resolver_domains": [],
+        "duplicate_subnet_interfaces": [],
+    }
+    plist_path = Path("/Library/Preferences/SystemConfiguration/preferences.plist")
+    if plist_path.exists():
+        try:
+            coex["preferences_plist_mtime_age_sec"] = round(max(0.0, time.time() - plist_path.stat().st_mtime), 1)
+        except Exception:
+            pass
+
+    ovpn_log = Path.home() / "Library/Application Support/OpenVPN Connect/log/ovpn.log"
+    if ovpn_log.exists():
+        try:
+            with ovpn_log.open("rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 8192))
+                tail_lines = f.read().decode("utf-8", errors="ignore").splitlines()[-30:]
+            coex["ovpn_maclifecycle_recent_hits"] = sum(
+                1 for ln in tail_lines if "MacLifeCycle NET_IFACE" in ln
+            )
+        except Exception:
+            pass
+
+    resolver_dir = Path("/etc/resolver")
+    if resolver_dir.exists() and resolver_dir.is_dir():
+        try:
+            coex["etc_resolver_domains"] = sorted(
+                p.name for p in resolver_dir.iterdir() if p.is_file() and not p.name.startswith(".")
+            )
+        except Exception:
+            pass
+
+    # Detect multiple active en* interfaces sharing the same /24 subnet
+    subnet_map = {}
+    cur_if = None
+    for line in ifc.splitlines():
+        m_if = re.match(r"^(en\d+):", line)
+        if m_if:
+            cur_if = m_if.group(1)
+        elif cur_if:
+            m_ip = re.search(r"\binet\s+(\d+\.\d+\.\d+)\.(\d+)\b", line)
+            if m_ip:
+                prefix = f"{m_ip.group(1)}.0/24"
+                subnet_map.setdefault(prefix, []).append(f"{cur_if}:{m_ip.group(1)}.{m_ip.group(2)}")
+    for prefix, members in subnet_map.items():
+        if len(members) > 1:
+            coex["duplicate_subnet_interfaces"].append({"subnet": prefix, "interfaces": members})
+
+    if (
+        coex["ovpn_maclifecycle_recent_hits"] >= 10
+        and coex["preferences_plist_mtime_age_sec"] is not None
+        and coex["preferences_plist_mtime_age_sec"] <= 10.0
+    ):
+        coex["scdynamicstore_storm_suspected"] = True
+    info["macos_coexistence_diagnostics"] = coex
     return info
 
 
