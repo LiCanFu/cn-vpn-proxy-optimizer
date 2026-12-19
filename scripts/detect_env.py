@@ -5,6 +5,7 @@ Safely inspects OS, NICs, IPv6/ISP hints, Clash-family clients, Corporate VPNs,
 AI IDEs (Antigravity/Claude/Cursor), and ProxyBridge/Proxifier without leaking secrets.
 """
 
+import argparse
 import glob
 import json
 import os
@@ -468,6 +469,8 @@ def detect_apps_and_proxybridge():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Detect the local proxy and VPN environment and print a JSON report.")
+    parser.parse_args()
     sysname = platform.system()
     report = {
         "os": {

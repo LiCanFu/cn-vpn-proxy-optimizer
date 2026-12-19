@@ -33,6 +33,7 @@ CHROME_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
 OPENAI_STATUS_URL = "https://ios.chat.openai.com/public-api/mobile/server_status/v1"
 RESTRICTED_LOCS = {"CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU"}
 
@@ -70,7 +71,7 @@ def detect_expected_country(node_name):
     return None
 
 
-def curl_probe(proxy_url, url, max_time=5, method="GET", json_body=None, status_only=False):
+def curl_probe(proxy_url, url, max_time=5, method="GET", json_body=None, status_only=False, include_status=False):
     cmd = [
         "curl",
         "-x",
@@ -86,6 +87,8 @@ def curl_probe(proxy_url, url, max_time=5, method="GET", json_body=None, status_
     ]
     if status_only:
         cmd += ["-o", "/dev/null", "-w", "%{http_code}"]
+    elif include_status:
+        cmd += ["-w", "\n%{http_code}"]
     if method == "POST" and json_body is not None:
         cmd += ["-X", "POST", "-H", "Content-Type: application/json", "-d", json_body]
     cmd.append(url)
@@ -93,7 +96,32 @@ def curl_probe(proxy_url, url, max_time=5, method="GET", json_body=None, status_
     return proc.returncode, proc.stdout
 
 
-def audit_ai_nodes(mihomo_bin, source_data_dir, profile_paths, rounds=3, exclude_node_regex="", ip_version="dual"):
+def classify_gate4_gemini(curl_code, http_code, body):
+    if curl_code == 28:
+        return "indeterminate", "gemini_timeout"
+    if curl_code != 0:
+        return "indeterminate", f"gemini_curl_exit_{curl_code}"
+    if http_code == "404" or "NOT_FOUND" in body:
+        return "indeterminate", "gemini_not_found"
+    if http_code in ("400", "403"):
+        if "User location is not supported" in body:
+            return "location_blocked", "gemini_location_blocked"
+        if "API_KEY_INVALID" in body or "API key not valid" in body:
+            return "pass", ""
+    safe_code = http_code if re.fullmatch(r"[0-9]{3}", http_code) else "unknown"
+    return "indeterminate", f"gemini_unexpected_http_{safe_code}"
+
+
+def audit_ai_nodes(
+    mihomo_bin, source_data_dir, profile_paths, rounds=3, exclude_node_regex="",
+    ip_version="dual", gemini_model=DEFAULT_GEMINI_MODEL,
+):
+    if rounds < 1:
+        raise ValueError("rounds must be at least 1")
+    gemini_url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{urllib.parse.quote(gemini_model, safe='')}:generateContent?key=AIzaSyDummyGeoAuditKey000"
+    )
     iso_dir = tempfile.mkdtemp(prefix="mihomo_ai_audit_")
     clean_nodes = []
     rejected_nodes = []
@@ -268,32 +296,42 @@ proxy-groups:
             # Gate 4: AGY daily-cloudcode-pa + Gemini consecutive stability
             ok_rounds = 0
             loc_blocked = False
+            indeterminate_details = set()
             for _ in range(rounds):
                 rc_cc, cc_code = curl_probe(
                     proxy_url, "https://daily-cloudcode-pa.googleapis.com/", max_time=4, status_only=True
                 )
                 rc_gm, gm_out = curl_probe(
                     proxy_url,
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=AIzaSyDummyGeoAuditKey000",
+                    gemini_url,
                     max_time=4,
                     method="POST",
                     json_body='{"contents":[{"parts":[{"text":"ping"}]}]}',
+                    include_status=True,
                 )
-                if rc_gm == 0 and "User location is not supported" in gm_out:
+                gm_body, _, gm_code = gm_out.rpartition("\n")
+                gm_status, detail = classify_gate4_gemini(rc_gm, gm_code, gm_body)
+                if gm_status == "location_blocked":
                     loc_blocked = True
                     break
+                if gm_status == "indeterminate":
+                    indeterminate_details.add(detail)
                 cc_pass = rc_cc == 0 and cc_code.strip() in ("200", "400", "401", "403", "404")
-                gm_pass = rc_gm == 0 and ("API key not valid" in gm_out or "API_KEY_INVALID" in gm_out)
-                if cc_pass and gm_pass:
+                if rc_cc != 0:
+                    indeterminate_details.add("cloudcode_timeout" if rc_cc == 28 else f"cloudcode_curl_exit_{rc_cc}")
+                elif not cc_pass:
+                    indeterminate_details.add("cloudcode_unexpected_http")
+                if cc_pass and gm_status == "pass":
                     ok_rounds += 1
 
             if loc_blocked:
                 rejected_nodes.append({"node": raw_name, "provider": prov, "reason": "gate4_gemini_location_blocked"})
-            elif ok_rounds < rounds:
+            elif indeterminate_details:
                 rejected_nodes.append({
                     "node": raw_name,
                     "provider": prov,
-                    "reason": f"gate4_unstable_{ok_rounds}_of_{rounds}",
+                    "reason": "gate4_indeterminate",
+                    "details": sorted(indeterminate_details),
                 })
             else:
                 clean_nodes.append({
@@ -361,9 +399,15 @@ def main():
     parser.add_argument("--data-dir", required=True, help="Mihomo config directory containing geoip.dat/geosite.dat")
     parser.add_argument("--profiles", nargs="+", required=True, help="One or more subscription YAML files to audit")
     parser.add_argument("--rounds", type=int, default=3, help="Consecutive stability rounds per node (default: 3)")
+    parser.add_argument(
+        "--gemini-model", default=DEFAULT_GEMINI_MODEL,
+        help="Gemini model ID for Gate 4 (default: %(default)s)",
+    )
     parser.add_argument("--exclude-node-regex", default="", help="Optional RE2 regex to skip known dedicated/shared fixed-IP nodes (e.g. 'FixedUS|Dedicated') to avoid unnecessary probe traffic")
     parser.add_argument("--ip-version", choices=["dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"], default="dual", help="Optional Mihomo override.ip-version for sandbox probes (default: dual)")
     args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("--rounds must be at least 1")
 
     mihomo_bin = find_mihomo_binary()
     report = audit_ai_nodes(
@@ -373,6 +417,7 @@ def main():
         rounds=args.rounds,
         exclude_node_regex=args.exclude_node_regex,
         ip_version=args.ip_version,
+        gemini_model=args.gemini_model,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

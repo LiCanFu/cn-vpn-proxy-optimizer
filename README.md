@@ -101,6 +101,8 @@ bash install.sh
 bash install.sh --link
 ```
 
+使用 `bash install.sh --agents --link` 可将软链安装到 `~/.agents/skills`。省略 `--link` 时使用拷贝模式。软链安装遇到已有实体目录时会先创建同级带时间戳的备份，建链失败时会自动尝试恢复。
+
 ---
 
 ## 💬 使用说明与日常维护

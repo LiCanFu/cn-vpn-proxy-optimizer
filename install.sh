@@ -3,22 +3,25 @@ set -euo pipefail
 
 SKILL_NAME="cn-vpn-proxy-optimizer"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="copy"
+MODE=""
+AGENTS=0
 
 usage() {
-  echo "Usage: $0 [--copy | --link]" >&2
+  echo "Usage: $0 [--copy | --link] [--agents]" >&2
+  echo "  --agents  Install to ~/.agents/skills instead of the default client paths." >&2
 }
 
-if [ $# -gt 1 ]; then
-  usage
-  exit 1
-elif [ $# -eq 1 ]; then
+while [ $# -gt 0 ]; do
   case "$1" in
-    --link)
-      MODE="link"
+    --copy|--link)
+      if [ -n "$MODE" ]; then
+        usage
+        exit 1
+      fi
+      MODE="${1#--}"
       ;;
-    --copy)
-      MODE="copy"
+    --agents)
+      AGENTS=1
       ;;
     -h|--help)
       usage
@@ -30,7 +33,9 @@ elif [ $# -eq 1 ]; then
       exit 1
       ;;
   esac
-fi
+  shift
+done
+MODE="${MODE:-copy}"
 
 install_to() {
   local dest_root="$1"
@@ -43,13 +48,32 @@ install_to() {
   fi
 
   if [ "$MODE" = "link" ]; then
+    local backup=""
+    local backup_base
+    local suffix=0
     mkdir -p "$dest_root"
     if [ -L "$target" ]; then
       rm -f "$target"
     elif [ -e "$target" ]; then
-      rm -rf "${target:?}"
+      backup_base="$target.bak.$(date +%Y%m%d%H%M%S)"
+      backup="$backup_base"
+      while [ -e "$backup" ] || [ -L "$backup" ]; do
+        suffix=$((suffix + 1))
+        backup="$backup_base.$suffix"
+      done
+      mv "$target" "$backup"
     fi
-    ln -s "$SRC_DIR" "$target"
+    if ! ln -sn "$SRC_DIR" "$target"; then
+      if [ -n "$backup" ]; then
+        if [ -e "$target" ] || [ -L "$target" ] || ! mv "$backup" "$target"; then
+          echo "❌ 无法自动恢复，请检查备份: $backup" >&2
+        fi
+      fi
+      return 1
+    fi
+    if [ -n "$backup" ]; then
+      echo "📦 已备份原安装: $backup"
+    fi
     chmod +x "$SRC_DIR/scripts/"*.py
     echo "✅ 已软链到 $label: $target -> $SRC_DIR"
     return 0
@@ -61,30 +85,37 @@ install_to() {
   mkdir -p "$target"
   rm -rf "${target:?}/SKILL.md" "${target:?}/README.md" "${target:?}/scripts" "${target:?}/references"
   cp "$SRC_DIR/SKILL.md" "$SRC_DIR/README.md" "$target/"
+  if [ -f "$SRC_DIR/LICENSE" ]; then
+    rm -f "$target/LICENSE"
+    cp "$SRC_DIR/LICENSE" "$target/"
+  fi
   cp -R "$SRC_DIR/scripts" "$SRC_DIR/references" "$target/"
   chmod +x "$target/scripts/"*.py
   echo "✅ 已安装到 $label: $target"
 }
 
-INSTALLED=0
+if [ "$AGENTS" -eq 1 ]; then
+  install_to "$HOME/.agents/skills" "Agents"
+else
+  INSTALLED=0
+  if [ -d "$HOME/.gemini" ]; then
+    install_to "$HOME/.gemini/config/skills" "Antigravity (AGY)"
+    INSTALLED=1
+  fi
 
-if [ -d "$HOME/.gemini" ]; then
-  install_to "$HOME/.gemini/config/skills" "Antigravity (AGY)"
-  INSTALLED=1
-fi
+  if [ -d "$HOME/.claude" ]; then
+    install_to "$HOME/.claude/skills" "Claude Code"
+    INSTALLED=1
+  fi
 
-if [ -d "$HOME/.claude" ]; then
-  install_to "$HOME/.claude/skills" "Claude Code"
-  INSTALLED=1
-fi
+  if [ -d "$HOME/.codex" ]; then
+    install_to "$HOME/.codex/skills" "Codex"
+    INSTALLED=1
+  fi
 
-if [ -d "$HOME/.codex" ]; then
-  install_to "$HOME/.codex/skills" "Codex"
-  INSTALLED=1
-fi
-
-if [ "$INSTALLED" -eq 0 ]; then
-  install_to "$HOME/.gemini/config/skills" "Antigravity (AGY 默认路径)"
+  if [ "$INSTALLED" -eq 0 ]; then
+    install_to "$HOME/.gemini/config/skills" "Antigravity (AGY 默认路径)"
+  fi
 fi
 
 echo ""

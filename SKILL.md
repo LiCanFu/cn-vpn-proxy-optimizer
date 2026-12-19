@@ -17,7 +17,9 @@ This skill guides the agent through an automated, safe, 5-phase workflow to diag
 
 1. **Never leak secrets**: Never print or log subscription tokens, URLs, passwords, UUIDs, or `.ovpn` private keys in chat output. Redact tokens when displaying diffs.
 2. **Persistence over raw edits**: Remote subscriptions auto-update and overwrite raw profile edits. Always write enhancements into the client's global override layer (e.g., Clash Verge Rev `profiles/Merge.yaml` + `profiles/Script.js` or Mihomo Party Override) unless generating a static override for Stash.
-3. **Zero-downtime atomic swap**: Never stop the user's running proxy in one turn and restart it in a later turn (doing so in Mainland China can sever the agent's own connection). Stage files, pre-validate offline with `mihomo -t`, and execute `quit -> backup/copy -> relaunch -> health-check -> auto-rollback on failure` inside a **single** self-contained shell script.
+3. **Scope DNS changes**: Keep corporate DNS scoped to corporate domains. Before installing third-party DoH profiles, check `DNSSettings.SupplementalMatchDomains` to avoid redirecting all device DNS.
+4. **Require explicit consent for corporate VPN downgrades**: Prefer scoped corporate DNS and fine-grained System Proxy. Switching to static macOS System Proxy or global Clash TUN requires explicit user consent.
+5. **Zero-downtime atomic swap**: Never stop the user's running proxy in one turn and restart it in a later turn (doing so in Mainland China can sever the agent's own connection). Stage files, pre-validate offline with `mihomo -t`, and execute `quit -> backup/copy -> relaunch -> health-check -> auto-rollback on failure` inside a **single** self-contained shell script.
 
 ---
 
@@ -45,7 +47,7 @@ Analyze the JSON output before talking to the user:
 If `detect_env.py` shows `clash_clients` is empty (`[]`) **and** the user confirms they do not currently have or use a Clash-family client (e.g., fresh machine, using only a proprietary single-airport app, or looking for a primary outbound client):
 
 1. **Recommend `Clash Verge Rev` as the #1 Primary Outbound Client**:
-   - Explain why `Clash Verge Rev` (built on the modern `Mihomo` core) is the gold-standard primary client: lightweight Rust/Tauri UI, native support for persistent global `Merge.yaml` + `Script.js` (survives subscription auto-updates), multi-subscription management in one place, built-in Service Mode (`mips` TUN stack), and `Proxy Guard` for seamless corporate VPN coexistence.
+   - Explain why `Clash Verge Rev` (built on the modern `Mihomo` core) is the gold-standard primary client: lightweight Rust/Tauri UI, native support for persistent global `Merge.yaml` + `Script.js` (survives subscription auto-updates), multi-subscription management in one place, built-in Service Mode (`mips` TUN stack on [Mihomo `v1.19.31+`](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.31), or `mixed` / `system` / `gvisor` on earlier `v1.18+` builds), and `Proxy Guard` for seamless corporate VPN coexistence.
 2. **Guide Installation & Initial Setup** (see Section 0 of [scenarios-and-clients.md](./references/scenarios-and-clients.md)):
    - **macOS**: Offer `brew install --cask clash-verge-rev` (if `homebrew` is detected) or official `.dmg` (`aarch64` for Apple Silicon / `x64` for Intel from `https://www.clashverge.dev` or GitHub Releases), **plus** the mandatory Gatekeeper quarantine fix if blocked (`sudo xattr -rd com.apple.quarantine "/Applications/Clash Verge.app"`).
    - **Windows / Linux**: Offer `winget install ClashVergeRev.ClashVergeRev` / official installer.
@@ -97,6 +99,7 @@ Wait for explicit user confirmation before modifying any system or client config
      ```bash
      python3 <skill_dir>/scripts/verify_ai_nodes.py --data-dir "<clash_config_dir>" --profiles <sub1.yaml> [sub2.yaml ...]
      ```
+   - Use `--gemini-model <model-id>` when the default model returns `NOT_FOUND`. Nodes reported as `gate4_indeterminate` stay out of the verified whitelist until a conclusive rerun.
    - Structure `💎 纯净节点` cleanly (covering **Overseas AI + Google Core Ecosystem** to prevent Google account region drift & risk control!):
      1. **Optional Preferred Account-Region Pin**: Ask the user what country their Google account is associated with on `policies.google.com/terms` (e.g. `US`, `SG`, `JP`); place that country's clean failover group first (`USER_OPTIONS.preferredCleanRegion`) to eliminate cross-country hopping and Google risk-control triggers.
      2. **2 Global Quick-Select Modes**: `🛡️ 纯净自动容灾 (主力优先)` (`fallback`) + `⚡ 纯净自动极速 (全场最快)` (`url-test`).
@@ -145,45 +148,14 @@ Deliver a clear, concise summary covering:
 
 ## Common Production Pitfalls & Troubleshooting Playbooks
 
-### 1. Long-Lived Apps (Telegram / Discord / SSH) Dropping or Stuck on QR Login
-- **Check A — "Low-Ping High-Loss Transit Trap"**: Single-probe `url-test` often picks a `75ms` public `中转`/`直连` node over a `140ms` `IEPL` line, yet that cheap relay drops 50%–80% of TLS/MTProto handshakes (`SSL_ERROR_SYSCALL`). Run a 4–5x consecutive `curl` probe across transit vs. IEPL/VLESS nodes in an isolated Mihomo sandbox; if transit drops while IEPL/VLESS passes 100%, enable `excludeCheapTransitInAuto: true` (and `"expected-status": "204"`).
-- **Check B — System-Proxy-Only (No TUN) Protocol Blind Spot**: In Scenario 3 (System Proxy mode without TUN to coexist with Corporate VPN), Telegram macOS (MTProto) and some non-browser desktop/CLI apps do not reliably obey macOS HTTP system proxy and may stall on direct TCP `SYN_SENT`. Fix by either configuring in-app `SOCKS5 127.0.0.1:<mixed_port>` or adding the app binary path to ProxyBridge rules.
+When any symptom or condition below applies, read the matching section of [troubleshooting.md](./references/troubleshooting.md) before changing configuration.
 
-### 2. Scoped DoH + ECH (`.mobileconfig`) Direct-Access Pitfalls
-- **Never naively route ECH-dependent blocked domains to `DIRECT` inside Clash / Shadowrocket**: Domains behind Cloudflare that suffer both DNS poisoning and plaintext SNI RST only work directly when the OS/browser fetches DNS `HTTPS (Type 65)` ECH records directly. Traffic sent through an HTTP/SOCKS system proxy port (`127.0.0.1:7897`) sends plaintext SNI without local `Type 65` ECH lookup, causing immediate TCP RST if routed `DIRECT`—keep them routed through the proxy while the proxy client is active.
-- **Audit `.mobileconfig` Profiles for `SupplementalMatchDomains`**: Before installing any third-party DoH `.mobileconfig` (e.g., for offline direct access when VPN is off on iOS), always inspect `DNSSettings.SupplementalMatchDomains`. If missing, the profile hijacks **all** device DNS traffic (slowing domestic sites and leaking every DNS query to the third-party resolver); add `<key>SupplementalMatchDomains</key><array><string>target-domain.example</string></array>` and validate with `plutil -lint` before installation.
-
-### 3. macOS Corporate VPN + `Clash Verge Rev` DNS / `SCDynamicStore` Rewrite Storm (`airportd` / `WiFiAgent` High CPU)
-- **Symptoms & Client-Agnostic Detection**: While a corporate VPN client that mutates global `SCDynamicStore` DNS (`OpenVPN Connect` is the classic trigger, and any corporate VPN such as AnyConnect, FortiClient, GlobalProtect, EasyConnect, or Tunnelblick without DNS-ignore can hit the same edge) runs alongside `Clash Verge Rev` (`enable_system_proxy: true`), `/Library/Preferences/SystemConfiguration/preferences.plist` is rewritten every ~1–2s, Clash Verge Rev's `logs/latest.log` spams `INFO [Config] unset system dns successfully` (when `app_log_level: info`), `ovpn.log` spams `MacLifeCycle NET_IFACE` (for OpenVPN Connect), and `airportd` + `WiFiAgent` stay at 10–30% CPU (dropping to `0.0%` once the VPN disconnects). `detect_env.py` flags this client-agnostically via `network.macos_coexistence_diagnostics.scdynamicstore_storm_suspected: true` + `scdynamicstore_storm_signals` (`preferences_plist_fresh_write`, `clash_unset_dns_spam`, `wifi_daemon_high_cpu`, `ovpn_maclifecycle_spam`); confirm with `scutil` (`n.add .* pattern` / `n.watch`).
-- **Root Cause**: The corporate VPN client writes server-pushed DNS into volatile in-memory `SCDynamicStore` (`Setup:/Network/Service/<Wi-Fi-UUID>/DNS`) without updating `preferences.plist` on disk -> macOS `configd` broadcasts `State:/Network/Global/IPv4` -> `Clash Verge Rev`'s embedded `sysproxy-rs` network monitor (**always armed whenever `enable_system_proxy: true`, even with `enable_proxy_guard: false`**) invokes `clash-verge-service` to run `SCPreferencesApplyChanges()` on `preferences.plist` (logging `unset system dns successfully`) -> `Prefs:apply` re-syncs `Setup:` from disk and wipes the VPN's in-memory DNS within ~64ms -> the VPN watchdog re-applies DNS ~1s later -> infinite rewrite loop that also breaks corporate DNS resolution.
-- **Non-Fixes to Avoid**:
-  - Disabling `enable_proxy_guard` does **not** stop the `sysproxy-rs` `State:/Network/Global/IPv4` monitor.
-  - `OpenVPN Connect` (OpenVPN 3 C++ core) does **not** support `pull-filter ignore "dhcp-option DNS"`.
-  - Clearing Wi-Fi manual DNS to DHCP alone does **not** stop `Prefs:apply` from wiping volatile `Setup:/.../DNS`.
-  - Lowering Clash Verge Rev `app_log_level` to `warn` only hides the log spam without stopping the underlying CPU/DNS storm.
-- **Tiered Remediation Policy (Preserve Fine-Grained Architecture First)**:
-  1. **Tier 1 — Preferred Solution (Keep Clash System Proxy + Split Corporate DNS via `/etc/resolver`)**: Stop the corporate VPN client from mutating global `SCDynamicStore` DNS, and route internal corporate domains via native macOS `/etc/resolver/<corp-domain>` (`nameserver <vpn_dns>` + `timeout 2`).
-     - *For OpenVPN*: Use an **OpenVPN 2.x** client with `pull-filter ignore "dhcp-option DNS"` (and GUI "Do not set nameserver" / `useDNS = 0`): **Tunnelblick** (free, open-source, macOS Keychain integration, bundled multi-version OpenVPN selector — recommended default), **Viscosity** (paid native macOS GUI with quieter UI alerts), or **Homebrew `openvpn` CLI** (for headless/terminal workflows). *(Note: if the corporate server still negotiates legacy LZO compression, OpenVPN 2.x upstream emits a `comp-lzo deprecated` warning on every OpenVPN 2.x GUI/CLI; do **not** strip `comp-lzo` while the server enforces LZO framing, and rely on Tunnelblick's bundled multi-version OpenVPN selector if future upstream builds drop LZO before IT upgrades.)*
-     - *For other corporate VPNs (AnyConnect, FortiClient, GlobalProtect, etc.)*: First check whether the client/profile supports disabling global DNS injection or using native Split-DNS without mutating `Setup:/.../DNS`.
-  2. **Tier 2 — Degraded Last-Resort Fallbacks (Require Explicit User Consent — NEVER Auto-Apply)**:
-     Only present these trade-offs when strict enterprise policy forbids changing or disabling DNS push on the corporate VPN client. **Never downgrade the user's fine-grained System Proxy architecture to either fallback without explicit user approval**, and clearly state what flexibility is lost:
-     - *Fallback A (Static OS System Proxy, No TUN)*: Set Clash Verge Rev `enable_system_proxy: false` (disarms `sysproxy-rs` while `verge-mihomo` keeps listening on `127.0.0.1:<mixed_port>`) and configure macOS Wi-Fi System Proxy (`127.0.0.1:<mixed_port>` + corporate bypass list) statically once via Network Settings / `sudo networksetup`. **Trade-off**: loses one-click Clash proxy toggling and `Proxy Guard`; quitting Clash leaves stale OS proxy settings that break browsing until cleared, and new Wi-Fi/hotspot interfaces must be configured manually.
-     - *Fallback B (Global Clash TUN Mode)*: Set `enable_system_proxy: false` and `enable_tun_mode: true`, adding all corporate VPN internal subnets (plus Tailscale `100.64.0.0/10`) to Mihomo `tun.route-exclude-address` and corporate domains to `dns.fake-ip-filter`. **Trade-off**: degrades fine-grained System Proxy coexistence into global TUN interception; any new/dynamic corporate subnet omitted from `route-exclude-address` will be hijacked and lose intranet access, plus higher packet-forwarding overhead.
-
-### 4. Fixed / Shared-IP Node "Frequent Client IP Hopping" & High TCP Alerts (4G/5G MiFi CGNAT + Dual-Stack + Redundant Probes)
-- **Root Causes**:
-  1. **Cellular / MiFi CGNAT IPv4 Pool Hopping + Multi-Device Concurrency**: 4G/5G MiFi routers (e.g., China Mobile CMNET `39.144.x.x`) and iPhone 5G SIMs sit behind multi-IP CGNAT pools; opening frequent short-lived TCP connections from both Mac and iPhone hits multiple egress IPv4 addresses and trips provider `online_ip` / TCP limiters.
-  2. **Dual-Stack Server (`A + AAAA`) + `tcp-concurrent: true`**: When the node server has both IPv4 and IPv6 records at similar RTTs, Mihomo's concurrent dialer flips 50/50 between CGNAT IPv4 and macOS rotating `temporary` IPv6 addresses.
-  3. **Redundant Multi-Group Background Probes & Sandbox Re-Probes**: Including a dedicated/shared fixed-IP subscription in multiple `60s–180s` `lazy: false` groups (`⚡ 纯净自动极速`, `🇺🇸 美国自动`, streaming, backup pools) and repeatedly probing it via `verify_ai_nodes.py` multiplies short-lived TCP sessions even while idle.
-- **2-Stage Zero-Cost Local Remediation (No Need to Pay for IP/TCP Limit Unlocks)**:
-  - **Stage 1 (Zero Latency Overhead, Zero Extra Traffic — Apply First)**:
-    1. **Choose `override.ip-version` by Network & Provider Policy** *(valid Mihomo enum values: `dual` / `ipv4` / `ipv6` / `ipv4-prefer` / `ipv6-prefer` — never `ipv4-only`)*:
-       - If the user is on **4G/5G MiFi / cellular CGNAT** and the provider **excludes IPv6 from IP limits** (or may toggle IPv6 off routinely): set **`override.ip-version: ipv6-prefer`** on the fixed-IP provider in Mihomo and **`--prefer-ipv6`** (`prefer-ipv6 = true`) in Shadowrocket (prefers IPv6 while available, automatically falls back to IPv4 if the provider disables IPv6). Never hard-lock `ipv6` if the provider turns IPv6 off routinely.
-       - If the user is on **fixed broadband IPv4** and the provider counts **both IPv4 & IPv6** (while macOS `temporary` IPv6 rotates): set **`override.ip-version: ipv4`**.
-    2. **Deduplicate & Throttle Probes**: Set `USER_OPTIONS.fixedPrimaryCleanProviders` in `Script.js` (and `--preferred-primary-regex` + `--fixed-primary-interval 300` in `generate_shadowrocket_conf.py`) so the fixed-IP node is **excluded** from `⚡ 纯净自动极速` (YouTube), `🇺🇸 美国自动`, and backup pools—keeping it ONLY as Tier 1 of its pure-region 2-tier failover (`lazy: true`, `interval: 300`, provider `health-check: interval: 600, lazy: true`). Pass `--exclude-node-regex "FixedPrefix"` to `verify_ai_nodes.py` on future audits.
-    3. **Device Hygiene**: Disable redundant Wi-Fi (`en0`) when wired to a MiFi (`en10`), and connect iPhone to the same MiFi/Wi-Fi at a fixed desk so Mac + iPhone share one egress IPv4.
-  - **Stage 2 (Guaranteed Constant-1 Client IP — Only If CGNAT IPv4 Still Triggers Alerts After 24–48h)**:
-    - Chain the fixed-IP provider behind a **single stable 1x relay node** from the user's primary airport via Mihomo `override.dialer-proxy: "<Single-1x-Relay-Node>"` (or Shadowrocket `relay`), pinning the source IP seen by the fixed-IP server to **exactly 1 static IP** regardless of MiFi/5G CGNAT rotation (trade-off: consumes 1x relay quota and adds ~20–40ms RTT).
+| Section | When to read |
+| --- | --- |
+| 1. Long-lived apps | Telegram, Discord, or SSH disconnects or stalls at QR login. |
+| 2. Scoped DoH + ECH | Installing a third-party DoH profile or troubleshooting a direct-access ECH failure. |
+| 3. Corporate VPN rewrite storm | macOS shows repeated DNS rewrites, high `airportd` / `WiFiAgent` CPU, or `scdynamicstore_storm_suspected`. |
+| 4. Fixed/shared-IP alerts | The provider reports frequent client IP changes or excessive TCP connections. |
 
 ---
 
