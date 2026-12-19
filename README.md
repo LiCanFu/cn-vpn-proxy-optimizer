@@ -99,9 +99,11 @@ bash install.sh
 
 # 开发者 / 维护者：软链安装（SSOT 模式，修改本仓库即时生效）
 bash install.sh --link
+# 通用 Agent 目录：软链安装到 ~/.agents/skills
+bash install.sh --agents --link
 ```
 
-使用 `bash install.sh --agents --link` 可将软链安装到 `~/.agents/skills`。省略 `--link` 时使用拷贝模式。软链安装遇到已有实体目录时会先创建同级带时间戳的备份，建链失败时会自动尝试恢复。
+省略 `--link` 时使用拷贝模式。软链安装遇到已有实体目录时会先创建同级带时间戳的备份，建链失败时会自动尝试恢复。
 
 ---
 
@@ -135,7 +137,7 @@ bash install.sh --link
 
 | 组件 | 最低要求 | 已实机验证版本 | 兼容性与协议说明 |
 | :--- | :--- | :--- | :--- |
-| **Clash / Mihomo 内核** | **`Mihomo v1.18+`** | `Mihomo v1.19.35` / `Clash Verge Rev v2.6.0` | 启用 `cache-algorithm: arc`、`geosite-matcher: succinct`、`direct-nameserver-follow-policy`、`expected-status`、`override.ip-version`；`SAFE_PATHS`（`v1.19.9+`）在旧版安全忽略。不改写单节点 `proxies`，原生透传 AnyTLS / Mieru / Snell v6 / XHTTP / 后量子 TLS。**不支持已停更的老 Clash Premium 内核**。 |
+| **Clash / Mihomo 内核** | **`Mihomo v1.18+`** | `Mihomo v1.19.35` / `Clash Verge Rev v2.6.0` | 启用 `cache-algorithm: arc`、`geosite-matcher: succinct`、`direct-nameserver-follow-policy`、`expected-status`、`override.ip-version`；`SAFE_PATHS`（`v1.19.9+`）在旧版安全忽略。不改写单节点 `proxies`，原生透传 AnyTLS / Mieru / Snell v6 / XHTTP / 后量子 TLS。**不支持已停更的老 Clash Premium 内核**。mips TUN stack 需 Mihomo v1.19.31+。 |
 | **iOS Shadowrocket** | **`v2.2.20+`** | 2026 最新版 | 支持 `proxy-dns-server`、`always-real-ip`、`prefer-ipv6` 与可选 `block-quic`；刻意规避 `v2.2.65+` 专有 `DOMAIN-WILDCARD` 及 Mihomo 专有键，全系列向下兼容。 |
 | **Python 运行环境** | **Python 3.8+** | Python 3.9 ~ 3.13 | `detect_env.py` / `verify_ai_nodes.py` / `generate_shadowrocket_conf.py` 全部**零第三方依赖**（纯标准库）。 |
 
@@ -148,19 +150,22 @@ bash install.sh --link
 
 ```text
 cn-vpn-proxy-optimizer/
-├── SKILL.md                             # Agent 核心工作流指令与生产排障手册
+├── SKILL.md                             # Agent 核心工作流指令与排障索引（详细排障见 references/troubleshooting.md）
 ├── AGENTS.md                            # 本地开发 SSOT 唯一真源约束
 ├── install.sh                           # 跨 Agent 安装脚本（支持默认拷贝与 --link 软链及同源保护）
 ├── scripts/
 │   ├── detect_env.py                    # 跨平台零依赖环境体检与 macOS DNS 风暴诊断脚本
-│   ├── verify_ai_nodes.py               # 隔离沙盒四关反「送中」多国区 AI 节点验真脚本（按需手动触发）
+│   ├── verify_ai_nodes.py               # 隔离沙盒四关反「送中」多国区 AI 节点验真脚本（按需手动触发；Gate 4 支持 --gemini-model 自定义探测模型，无法判定时标记 gate4_indeterminate）
 │   └── generate_shadowrocket_conf.py    # iOS 小火箭 (Shadowrocket) 轻量 .conf 配置导出脚本
 ├── references/
 │   ├── mihomo-script-template.js        # 参数化 Mihomo 全局扩展脚本模板（单/多订阅 + 固定主力隔离）
 │   ├── multi-sub-failover-template.yaml # 多订阅本地聚合容灾模板（含固定 IP ip-version / dialer-proxy 范例）
 │   ├── proxybridge-guide.md             # 可选：封闭 VPN / 非系统代理应用的 ProxyBridge 分流参考
 │   ├── scenarios-and-clients.md         # 场景架构矩阵、四大地域走廊与多客户端路径参考
+│   ├── troubleshooting.md              # 四大生产排障 Playbook（长连接断流、DoH+ECH、DNS 风暴、固定 IP 防跳）
 │   └── shadowrocket-guide.md            # iOS 小火箭导入步骤、去重降频与 50MB 内存安全规范
+├── tests/
+│   └── test_offline_guardrails.py       # 离线护栏回归测试（安装备份回滚、同源保护、Gate 4 分类、相对链接）
 └── LICENSE
 ```
 
