@@ -59,6 +59,8 @@ flowchart LR
 - **防伪造严格测速**：采用 `https://cp.cloudflare.com/generate_204` + **`expected-status: "204"`** + `unified-delay: true`，自动过滤流量信息伪节点、默认排除 `>=4x` 高倍率节点，并支持排除高丢包公网「中转/直连」线路。
 
 ### 2. 四关反「送中」纯净节点 & Google 账号防风控
+复检时 Skill 会自动更新订阅。macOS Clash Verge 服务模式使用 [刷新与检测入口](./scripts/refresh_and_verify.rb)（需 Ruby 和 curl），核对在线节点与新下载快照后再检测。刷新失败时保留原配置。直接运行底层 Python 脚本只检测传入的文件。
+
 内置独立沙盒审计脚本 [`scripts/verify_ai_nodes.py`](./scripts/verify_ai_nodes.py)（不污染运行中的 `cache.db`，自动注入 `SAFE_PATHS` 适配 Mihomo `v1.19.9+` / `v1.19.35+`）：
 1. **Gate 1 — OpenAI 地区门禁**：`ios.chat.openai.com` 严格校验 HTTP `200`；
 2. **Gate 2 — 真实物理出口核验**：Cloudflare `cdn-cgi/trace` 核验出口国别与节点标签一致；
@@ -155,6 +157,7 @@ cn-vpn-proxy-optimizer/
 ├── install.sh                           # 跨 Agent 安装脚本（支持默认拷贝与 --link 软链及同源保护）
 ├── scripts/
 │   ├── detect_env.py                    # 跨平台零依赖环境体检与 macOS DNS 风暴诊断脚本
+│   ├── refresh_and_verify.rb            # macOS Clash Verge 服务模式订阅刷新、一致性核对与五轮纯净节点检测入口
 │   ├── verify_ai_nodes.py               # 隔离沙盒四关反「送中」多国区 AI 节点验真脚本（按需手动触发；Gate 4 支持 --gemini-model 自定义探测模型，无法判定时标记 gate4_indeterminate）
 │   └── generate_shadowrocket_conf.py    # iOS 小火箭 (Shadowrocket) 轻量 .conf 配置导出脚本
 ├── references/
@@ -165,7 +168,8 @@ cn-vpn-proxy-optimizer/
 │   ├── troubleshooting.md              # 四大生产排障 Playbook（长连接断流、DoH+ECH、DNS 风暴、固定 IP 防跳）
 │   └── shadowrocket-guide.md            # iOS 小火箭导入步骤、去重降频与 50MB 内存安全规范
 ├── tests/
-│   └── test_offline_guardrails.py       # 离线护栏回归测试（安装备份回滚、同源保护、Gate 4 分类、相对链接）
+│   ├── test_offline_guardrails.py       # 离线护栏回归测试（安装备份回滚、同源保护、Gate 4 分类、相对链接）
+│   └── test_refresh.py                  # 订阅刷新前置校验与 Shadowrocket 固定主力/备胎池拆分回归测试
 └── LICENSE
 ```
 

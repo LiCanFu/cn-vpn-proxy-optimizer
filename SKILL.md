@@ -95,6 +95,11 @@ Wait for explicit user confirmation before modifying any system or client config
    - Back up all target config files (`verge.yaml`, `config.yaml`, `dns_config.yaml`, `profiles.yaml`, `Merge.yaml`, `Script.js`, and ProxyBridge `.plist` if touched) into a dedicated backup directory and generate an executable `rollback.sh`.
 2. **4-Gate Multi-Country Clean Node & Anti-"送中" Verification (`verify_ai_nodes.py`)**:
    - **Every single item inside `💎 纯净节点` (global auto modes, regional pairs, and individual selectable nodes across all multipliers) MUST pass real 4-gate verification**—never rely on node-name regex alone, and never leave unverified shortcuts or Google-"送中" nodes inside `💎 纯净节点`.
+   - **重新跑一次纯净节点检测 / 刷新白名单** 时，先自动刷新所有参与检测的订阅，无需用户手动更新。macOS Clash Verge 服务模式下，先确认当前生效配置和运行中 Mihomo 的 `-ext-ctl-unix` 路径。使用下列入口替代直接读取缓存的命令（需 Ruby、curl、Python 3，适用于 HTTPS YAML 订阅和名称前缀）。它会逐个 PUT 更新、GET 核对在线节点和独立下载的临时快照，再执行五轮检测。记录 stderr 中 Sub 编号映射。使用新文件保存 JSON，退出码非零或无通过节点时保留原配置。禁止展示订阅 URL。
+     ```bash
+     ruby <skill_dir>/scripts/refresh_and_verify.rb "<clash_config_dir>/clash-verge.yaml" "<active_mihomo_socket>" > "<new_private_audit.json>"
+     ```
+     其他客户端通过其更新接口刷新并核实新快照后再运行下方命令。刷新失败时自动排查重试，仍失败则说明原因，禁止静默回退旧缓存。用户明确指定离线快照时跳过在线刷新。
    - Run [verify_ai_nodes.py](./scripts/verify_ai_nodes.py) in its isolated temporary Mihomo sandbox (never touches live `cache.db`) against the user's subscription file(s) to audit **① OpenAI `200` + ② Cloudflare physical exit country + ③ Google GFE `youtube.com/premium` anti-"送中" (`unavail==False` & `INNERTUBE_CONTEXT_GL` not restricted—catches CN-polluted IPs that public Gemini API misses!) + ④ AGY `daily-cloudcode-pa.googleapis.com` & Gemini consecutive stability**:
      ```bash
      python3 <skill_dir>/scripts/verify_ai_nodes.py --data-dir "<clash_config_dir>" --profiles <sub1.yaml> [sub2.yaml ...]

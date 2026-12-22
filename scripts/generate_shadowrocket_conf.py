@@ -53,7 +53,8 @@ def load_audit_whitelists(audit_json_path, exclude_primary_regex=""):
     if not audit_json_path or not os.path.exists(audit_json_path):
         return None
 
-    data = json.load(open(audit_json_path, encoding="utf-8"))
+    with open(audit_json_path, encoding="utf-8") as audit_file:
+        data = json.load(audit_file)
     if isinstance(data, dict) and "clean_nodes" in data:
         clean = data["clean_nodes"]
         top2 = data.get("top_2_non_us_countries", [])
@@ -120,6 +121,8 @@ def load_audit_whitelists(audit_json_path, exclude_primary_regex=""):
 
     pool_auto = auto_names_no_fixed if auto_names_no_fixed else (auto_names if auto_names else all_names)
     return {
+        "fixed_countries": [cc for cc, names in by_country.items()
+                            if fixed_primary_re and any(fixed_primary_re.search(n) for n in names)],
         "top2": top2,
         "all_regex": to_regex(all_names),
         "auto_regex": to_regex(pool_auto),
@@ -216,7 +219,10 @@ def generate_conf(
         is_preferred = bool(preferred_region and cc.upper() == preferred_region.upper())
         if is_preferred:
             preferred_group_name = gname
-        if is_preferred and pref_primary_clean:
+        has_primary = is_preferred and pref_primary_clean and (
+            not audit_data or cc in audit_data.get("fixed_countries", [])
+        )
+        if has_primary and (not audit_data or clean_country_bak_res.get(cc)):
             pri_name = f"{label}固定主力"
             bak_name = f"{label}备胎池"
             pri_re = pref_primary_clean if pref_primary_clean.startswith("(?") else f"(?i){pref_primary_clean}"
@@ -232,7 +238,7 @@ def generate_conf(
             )
         else:
             clean_sub_defs.append(
-                f"{gname} = url-test, interval=180, timeout=4, tolerance=50, url=https://ios.chat.openai.com/public-api/mobile/server_status/v1, policy-regex-filter={clean_country_res[cc]}"
+                f"{gname} = url-test, interval={fixed_primary_interval if has_primary else 180}, timeout=4, tolerance=50, url=https://ios.chat.openai.com/public-api/mobile/server_status/v1, policy-regex-filter={clean_country_res[cc]}"
             )
 
     # Put user's Google-account region first so Shadowrocket defaults to it immediately on import!
